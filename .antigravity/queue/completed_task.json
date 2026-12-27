@@ -1,0 +1,88 @@
+{
+  "target_worker": "gemini-3.8-flash",
+  "execution_mode": "AUTONOMOUS_DIRECT_WRITE",
+  "task_id": "m5_task_001_fusion_firebase_dashboard",
+  "status": "COMPLETED",
+  "operations": [
+    {
+      "action": "UPDATE",
+      "file_path": "src/chiron/core/schemas.py",
+      "objective": "Add SurgeonProfile, RosterEntry, AlertRecord, and stage progress fields on AssessmentSession/TelemetryFrame."
+    },
+    {
+      "action": "CREATE",
+      "file_path": "src/chiron/fusion/fusion_engine.py",
+      "objective": "Implement normalized per-signal verdict evaluators and transparent weighted YAML fusion rules."
+    },
+    {
+      "action": "CREATE",
+      "file_path": "src/chiron/fusion/response_policy.py",
+      "objective": "Implement logging, 15 min CAUTION rest countdown, UNFIT supervisor alert creation, and specialty-first roster replacement."
+    },
+    {
+      "action": "CREATE",
+      "file_path": "src/chiron/cloud/firebase_client.py",
+      "objective": "Implement offline-first SQLite mirror tables, optional Firebase Admin sync, and OfflineSyncQueue flush."
+    },
+    {
+      "action": "CREATE",
+      "file_path": "firebase/firestore.rules",
+      "objective": "Author RBAC + schema-validated prototype Firestore Security Rules via firestore-rules-author subagent."
+    },
+    {
+      "action": "CREATE",
+      "file_path": "firebase/functions/index.js",
+      "objective": "Implement onChironUnfitAlertCreated v2 Firestore trigger dispatching supervisor FCM multicast and optional SMTP email."
+    },
+    {
+      "action": "UPDATE",
+      "file_path": "src/chiron/api/server.py",
+      "objective": "Wire <=90s async screening_runner flow plus assessments, alerts, roster, surgeons, and sync/flush REST endpoints."
+    },
+    {
+      "action": "UPDATE",
+      "file_path": "desktop/src/App.tsx",
+      "objective": "Integrate KioskViews, DashboardViews, optional Firebase Auth/Firestore client, simulator controls, and fixed 0.02 fast-demo time_scale."
+    },
+    {
+      "action": "CREATE",
+      "file_path": "docs/modules/fusion_and_policy.md",
+      "objective": "Plain-English fusion & policy guide with thresholds and judge Q&A."
+    },
+    {
+      "action": "CREATE",
+      "file_path": "docs/modules/cloud_and_firebase.md",
+      "objective": "Plain-English offline-first Firebase backend & security guide with judge Q&A."
+    },
+    {
+      "action": "CREATE",
+      "file_path": "docs/modules/dashboard_ui.md",
+      "objective": "Plain-English kiosk & supervisor dashboard guide with judge Q&A."
+    }
+  ],
+  "canonical_identifiers": [
+    "SurgeonProfile",
+    "RosterEntry",
+    "AlertRecord",
+    "evaluate_fatigue_verdict",
+    "evaluate_stress_verdict",
+    "evaluate_vitals_verdict",
+    "evaluate_tremor_verdict",
+    "fuse_screening_signals",
+    "CloudSyncSink",
+    "PolicyOutcome",
+    "select_replacement_surgeon",
+    "apply_response_policy",
+    "FirebaseClient",
+    "run_screening_session",
+    "onChironUnfitAlertCreated",
+    "buildAlertNotification",
+    "pickReplacementFromRoster"
+  ],
+  "verification_commands": [
+    "d:\\Cap\\.venv\\Scripts\\python.exe -m pytest d:\\Cap\\tests -m \"not hardware\" -v",
+    "ruff check d:\\Cap\\src d:\\Cap\\tests d:\\Cap\\scripts",
+    "npm test (in d:\\Cap\\firebase\\functions)",
+    "npx tsc --noEmit && npm test && npm run build:renderer (in d:\\Cap\\desktop)"
+  ]
+}

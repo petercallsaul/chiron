@@ -1,0 +1,21 @@
+{
+  "schema_version": "1.0",
+  "calibrated_at_utc": null,
+  "reference_device": "uncalibrated_default",
+  "offsets": {
+    "hr_bpm_offset": 0.0,
+    "spo2_pct_offset": 0.0,
+    "skin_temp_c_offset": 0.0,
+    "ecg_mv_offset": 0.0,
+    "gyro_bias_dps": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "accel_bias_g": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  }
+}

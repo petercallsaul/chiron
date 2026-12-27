@@ -1,0 +1,88 @@
+{
+  "target_worker": "gemini-3.8-flash",
+  "execution_mode": "AUTONOMOUS_DIRECT_WRITE",
+  "task_id": "m4_task_001_fatigue_and_stress_ml",
+  "status": "COMPLETED",
+  "operations": [
+    {
+      "action": "CREATE",
+      "file_path": "src/chiron/ml/evaluation.py",
+      "objective": "Compute confusion matrix, accuracy, precision/recall/F1, safety FNR, and render honest Markdown reports."
+    },
+    {
+      "action": "CREATE",
+      "file_path": "src/chiron/ml/fatigue_pipeline.py",
+      "objective": "Implement UTA-RLDD label parsing, subsampled C1-C3 feature extraction, subject-grouped CV, and <80% binary fallback."
+    },
+    {
+      "action": "CREATE",
+      "file_path": "src/chiron/ml/fatigue_inference.py",
+      "objective": "Implement Pi runtime FatigueClassifier wrapping trained joblib artifacts with honest heuristic fallback flag."
+    },
+    {
+      "action": "CREATE",
+      "file_path": "src/chiron/ml/stress_pipeline.py",
+      "objective": "Implement WESAD Empatica E4 pickle loader, cross-device 30s feature extraction, and subject-wise LOSO trainer."
+    },
+    {
+      "action": "CREATE",
+      "file_path": "src/chiron/ml/stress_inference.py",
+      "objective": "Implement Pi runtime StressClassifier transferring wrist BVP/EDA/TEMP/ACC signals."
+    },
+    {
+      "action": "CREATE",
+      "file_path": "scripts/extract_uta_rldd_colab.py",
+      "objective": "CLI & Colab extractor scanning UTA-RLDD folds and exporting compact C1-C3 CSV without storing video."
+    },
+    {
+      "action": "CREATE",
+      "file_path": "scripts/train_fatigue.py",
+      "objective": "CLI trainer fitting UTA-RLDD classifier from extracted CSV and generating evidence report."
+    },
+    {
+      "action": "CREATE",
+      "file_path": "scripts/train_stress.py",
+      "objective": "CLI trainer fitting WESAD binary stress model from SX.pkl directory and generating evidence report."
+    },
+    {
+      "action": "CREATE",
+      "file_path": "notebooks/uta_rldd_colab_extractor.ipynb",
+      "objective": "Ready-to-run Google Colab notebook extracting C1-C3 UTA-RLDD CSV directly from Google Drive."
+    }
+  ],
+  "dependency_boundary": {
+    "allowed_imports": ["numpy", "pandas", "scikit-learn", "joblib", "scipy", "cv2", "chiron.core", "chiron.camera.face_metrics"],
+    "forbidden_APIs": ["firebase_admin", "smbus2"]
+  },
+  "canonical_identifiers": [
+    "ClassificationEvaluationReport",
+    "evaluate_classification_metrics",
+    "render_evaluation_markdown",
+    "FATIGUE_FEATURE_COLUMNS",
+    "eye_features_to_vector",
+    "parse_uta_rldd_video_label",
+    "iter_uta_rldd_videos",
+    "extract_features_from_frame_iter",
+    "extract_uta_rldd_video_features",
+    "train_fatigue_classifier",
+    "FatiguePrediction",
+    "FatigueClassifier",
+    "STRESS_FEATURE_COLUMNS",
+    "extract_stress_window_features",
+    "load_wesad_subject_features",
+    "load_wesad_dataset",
+    "train_stress_classifier",
+    "StressPrediction",
+    "StressClassifier"
+  ],
+  "data_contracts": "Never fabricate training metrics; label dataset_status honestly; automatically use binary fallback if 3-class UTA-RLDD CV accuracy < 0.80.",
+  "algorithm_steps": [
+    "Extract 7 canonical C1-C3 features from 30s subsampled face windows (never emotion recognition).",
+    "Extract 12 cross-device 30s wrist features (HR, HRV SDNN, BVP RMS, EDA mean/std/slope/peaks, temp, ACC) aligning WESAD E4 to Chiron sensors.",
+    "Evaluate via subject-grouped CV (GroupKFold / LOSO) and record confusion matrix, precision/recall, and non-nominal FNR."
+  ],
+  "verification_commands": [
+    ".venv/Scripts/python.exe -m pytest -m \"not hardware\" -v",
+    "ruff check src tests scripts"
+  ]
+}

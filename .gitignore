@@ -1,0 +1,53 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Node / Electron
+node_modules/
+**/node_modules/
+desktop/dist/
+desktop/dist-electron/
+desktop/release/
+
+# Firebase & Secrets
+.env
+.env.local
+.env.*.local
+*firebase-adminsdk*.json
+serviceAccountKey.json
+firebase-debug.log*
+firestore-debug.log*
+
+# Local runtime state & databases
+*.db
+*.sqlite
+*.sqlite3
+logs/
+.superpowers/
+
+# Large datasets & raw video (never commit)
+datasets/raw/
+data/raw/
+*.mp4
+*.avi
+*.mkv
+*.mov
+*.zip
+*.tar.gz
+
+# Temporary Windows / PyInstaller / Electron build caches
+.build-cache/
+dist-sidecar/
+build/
+*.spec
+
+# Local Netlify folder & website build artifacts
+.netlify
+website/dist/
+website/dist-gh/
+website/.netlify/

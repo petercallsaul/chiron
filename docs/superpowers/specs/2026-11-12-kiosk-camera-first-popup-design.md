@@ -1,0 +1,32 @@
+# Kiosk Camera-First Layout, Step 1/2 Modals & AD8232 Single-Lead ECG Replacement
+
+**Date:** 2026-11-12  
+**Scope:** End-to-end UI (`d:\Cap\desktop`), Python sensor/API/fusion/ML backend (`d:\Cap\src\chiron`), hardware/calibration configs (`d:\Cap\config`, `d:\Cap\scripts`), WESAD notebook (`d:\Cap\notebooks`), Firebase rules (`d:\Cap\firebase\firestore.rules`), documentation (`d:\Cap\docs`), and unit/integration/UI tests.
+
+## Intent & Problem
+1. Currently, placing the tall inline Step 1 Check-In (`KioskIdleView`) and Step 2 Consent (`KioskConsentView`) cards above `<CameraViewport />` pushes the **Optical Screening Feed** below the fold on desktop launch.
+2. Previously, `.camera-viewport` had `max-height: 255px` paired with `.camera-img { object-fit: cover }`, squashing a `640x480` (`4:3`) webcam stream into a wide strip and slicing off top/bottom face framing and the C5 oval guide.
+3. The physical and simulated autonomic sensor suite must replace the Grove GSR (`ADS1115_GSR`) sensor everywhere in UI/UX, hardware ADC acquisition, calibration, schemas, fusion telemetry, documentation, and WESAD stress ML with the **AD8232 Single-Lead ECG Module** (`DC 3.3V` supply, Analog Output, `36mm × 31mm × 18mm`, `-40°C..+85°C`).
+4. Both existing side option lists — the left `.desktop-sidebar` navigation (`Pre-Op Kiosk`, `Supervisor Dashboard`, `Cloud & Sync`, `Lab Simulator` toggle) and the right `Optical CV & Inference` card options (`EAR`, `PERCLOS`, `Head Pitch`, `Hand Tremor`, `rPPG HR`, `Fatigue Engine`, `Stress Engine`) — MUST stay unchanged in structure and item set.
+
+## Approaches Considered
+1. **Selected (Approved by User): Compact Top Action Strip + On-Demand Step 1 & Step 2 Popup Modals + Pinned Uncropped Camera + Full AD8232 ECG & WESAD Chest-ECG Pipeline**
+   - Keeps the live camera prominently at the top above the fold on launch (`object-fit: contain`, natural `4:3` webcam / `16:10` mock).
+   - Moves detailed Step 1 Check-In and Step 2 Consent into centered `role="dialog"` popup windows (`Escape`/Close returns safely) so the camera never shifts downward.
+   - Replaces `ADS1115_GSR` with `ADS1115_ECG` (`0x48`) reading centered `3.3V` AD8232 analog output (`ecg_mv`) plus derived R-peak HRV (`ecg_hrv_ms`), replaces GSR in `VitalsReading`/`OffsetValues`/Firestore rules, and updates WESAD training (`stress_pipeline.py` + `wesad_colab_trainer.ipynb`) to use WESAD chest ECG (`700 Hz`) + wrist BVP/TEMP/ACC (removing EDA/GSR completely).
+2. *Auto-open Step 1 Modal on Launch:* Rejected because it obscures live alignment on startup.
+3. *Keep WESAD EDA / Rename Only in UI:* Rejected because user explicitly asked to replace GSR in all of UI/UX and AI.
+
+## Design Decisions
+- **Step 1 (`IDLE`) Layout:** Render a slim 1-row **`KioskCheckInStrip`** right above the pinned `<CameraViewport />` (displaying selected surgeon, specialty, `"Check-In / Surgeon..."` popup trigger button, and primary `"Start Pre-Op Screening"` CTA). Clicking `"Check-In / Surgeon..."` (or clicking the Step 1 node in `ScreeningStepper`) opens the **Step 1 Check-In Modal** (`role="dialog"`), which houses the 3 protocol summary chips, operating surgeon `<select>`, clinician/pipeline summary, `"Done"`, and `"Start Pre-Op Screening"`.
+- **Step 2 (`CONSENT`) Modal:** When `stage === "CONSENT"`, present `KioskConsentView` (updated for AD8232 ECG rather than GSR conductance) as a centered modal (`role="dialog"`, Escape/Cancel aborts back to `IDLE`) over the stationary camera workspace. Clicking `"I Consent — Begin C5 Gate"` transitions directly to `QUALITY_GATE`.
+- **Stationary Camera for Steps 3–6 (`QUALITY_GATE`, `BASELINE`, `TREMOR`, `ALERTNESS`):** Pin `<CameraViewport />` first inside `.workstation-left-col`, with the compact active stage / C5 checklist / `DualTimerHeader` panel cleanly positioned directly below it. `RESULT` retains its side-by-side summary (`ScreeningResultView` left + compact `CameraViewport` right).
+- **Camera Aspect Ratio Fix (`StatusShell.tsx`, `theme.css`):** Remove `max-height: 255px` squeeze and `object-fit: cover` cropping. Dynamically compute `aspectRatio` from loaded `naturalWidth / naturalHeight` (default `4 / 3` live webcam, `16 / 10` mock), bounded to `width: min(100%, 560px); max-height: 400px; margin-inline: auto;` (`520px` compact) with `object-fit: contain` so the full head, oval guide, corners, and hand zone remain uncropped.
+- **Preserved Side Option Lists:** Keep left `.desktop-sidebar` nav + footer toggle completely unchanged. Keep `LiveBiometricSidebar` exact 2×2 KPI grid (replacing slot 4 `GSR` card with `ECG · AD8232` showing `ecg_hrv_ms` ms HRV, `ecg_mv` mV, and ECG waveform trace) plus the exact `Optical CV & Inference` card rows (`EAR`, `PERCLOS`, `Head Pitch`, `Hand Tremor`, `rPPG HR`, `Fatigue Engine`, `Stress Engine`).
+- **Hardware AD8232 Driver & Schemas:**
+  - `SensorType.ADS1115_ECG` (`0x48`, channel `0`, `gain=1`, `sample_rate_hz=125.0`, `vref_v=3.3`, `midrail_v=1.65`, `ad8232_gain_v_per_mv=0.0011` or equivalent hardware gain converting `voltage_v` to `ecg_mv`, leads-off/rail check `<= 0.05` V or `>= vref_v - 0.05` V).
+  - `VitalsReading` carries `hr_bpm`, `spo2_pct`, `skin_temp_c`, `ecg_mv` (`ge=-20.0, le=20.0`), `ecg_hrv_ms` (`ge=0.0, le=300.0`). `OffsetValues` uses `ecg_mv_offset` (propagated to `config/calibration_offsets.json` and `firebase/firestore.rules` via `firestore-rules-author`).
+- **WESAD Chest ECG + Autonomic Stress AI (`stress_pipeline.py`, `stress_inference.py`, `screening_runner.py`, `train_stress.py`, `wesad_colab_trainer.ipynb`):**
+  - Replace all EDA/GSR features with rate-invariant single-lead ECG features extracted from WESAD chest ECG (`700 Hz`) and live AD8232 ECG windows (`ecg_hr_bpm`, `ecg_hrv_sdnn_ms`, `ecg_hrv_rmssd_ms`, `ecg_pnn50_pct`, `ecg_lf_hf_ratio`, `ecg_rms_mv`) plus BVP/IR, `skin_temp_c`, and ACC micro-motion (`12` rate-invariant features total).
+  - Heuristic fallback (when `models/stress_model.joblib` is absent) uses low HRV thresholds from `StressThresholdConfig` (`hrv_caution_ms: 42.0`, `hrv_unfit_ms: 25.0`, with rail/bad-lead check).
+- **Review, Verification & Packaging:** Preserve Vitest / accessibility test contracts (`App.test.tsx`, `workstationUi.test.tsx`), verify with full pytest/ruff/Vitest/scenarios/functions suites plus headless Electron screenshots (`1440x920`, `860x900`), perform whole-project `code-reviewer` audit & fix cycle, and rebuild the Windows package (`build_sidecar.py` + `npm run package:win`).

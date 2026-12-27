@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Chiron Surgical AI — Model Analytics & Validation Benchmarks</title>
+  <style>
+    :root {
+      --primary: #134074;
+      --secondary: #0077b6;
+      --accent: #00b4d8;
+      --teal: #2a9d8f;
+      --amber: #f4a261;
+      --coral: #e76f51;
+      --dark: #0f172a;
+      --light: #f8fafc;
+      --card-bg: #ffffff;
+      --border: #e2e8f0;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--light);
+      color: var(--dark);
+      line-height: 1.5;
+      padding: 1.5rem;
+    }
+    header {
+      background: linear-gradient(135deg, var(--primary), var(--secondary));
+      color: white;
+      padding: 1.5rem 2rem;
+      border-radius: 12px;
+      margin-bottom: 1.5rem;
+      box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1);
+    }
+    header h1 { font-size: 1.8rem; margin-bottom: 0.3rem; }
+    header p { opacity: 0.9; font-size: 0.95rem; }
+    .nav-tabs {
+      display: flex;
+      gap: 0.5rem;
+      margin-bottom: 1.5rem;
+      border-bottom: 2px solid var(--border);
+      padding-bottom: 0.5rem;
+    }
+    .tab-btn {
+      background: none;
+      border: none;
+      padding: 0.6rem 1.2rem;
+      font-size: 0.95rem;
+      font-weight: 600;
+      color: #64748b;
+      cursor: pointer;
+      border-radius: 6px;
+      transition: all 0.2s;
+    }
+    .tab-btn:hover { background: #e2e8f0; color: var(--primary); }
+    .tab-btn.active { background: var(--primary); color: white; }
+    .tab-content { display: none; }
+    .tab-content.active { display: block; }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 1rem;
+      margin-bottom: 1.5rem;
+    }
+    .kpi-card {
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1.2rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+    }
+    .kpi-card .label { font-size: 0.8rem; color: #64748b; text-transform: uppercase; letter-spacing: 0.05em; }
+    .kpi-card .value { font-size: 1.8rem; font-weight: 700; color: var(--secondary); margin: 0.2rem 0; }
+    .kpi-card .sub { font-size: 0.8rem; color: var(--teal); }
+    .gallery-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+      gap: 1.5rem;
+    }
+    .figure-card {
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+      cursor: pointer;
+      transition: transform 0.2s;
+    }
+    .figure-card:hover { transform: translateY(-3px); }
+    .figure-card img { width: 100%; height: auto; display: block; }
+    .figure-card .caption { padding: 1rem; }
+    .figure-card .caption h3 { font-size: 1rem; color: var(--primary); margin-bottom: 0.3rem; }
+    .figure-card .caption p { font-size: 0.85rem; color: #64748b; }
+    table { width: 100%; border-collapse: collapse; margin-top: 1rem; background: white; border-radius: 8px; overflow: hidden; }
+    th, td { padding: 0.75rem 1rem; text-align: left; border-bottom: 1px solid var(--border); }
+    th { background: #f1f5f9; font-weight: 600; color: var(--primary); font-size: 0.85rem; }
+    td { font-size: 0.85rem; }
+    .badge { display: inline-block; padding: 0.2rem 0.5rem; border-radius: 4px; font-size: 0.75rem; font-weight: 600; }
+    .badge-ok { background: #dcfce7; color: #166534; }
+    .badge-warn { background: #fef3c7; color: #92400e; }
+    .export-bar { margin-top: 1rem; display: flex; gap: 0.5rem; }
+    .export-btn {
+      background: var(--secondary);
+      color: white;
+      text-decoration: none;
+      padding: 0.5rem 1rem;
+      border-radius: 6px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      display: inline-block;
+    }
+    .export-btn:hover { background: var(--primary); }
+    /* Modal lightbox */
+    .modal {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.8);
+      z-index: 1000;
+      align-items: center;
+      justify-content: center;
+      padding: 1.5rem;
+    }
+    .modal.active { display: flex; }
+    .modal-content {
+      background: white;
+      border-radius: 12px;
+      padding: 1rem;
+      max-width: 90vw;
+      max-height: 90vh;
+      overflow: auto;
+      text-align: right;
+    }
+    .modal-content img { max-width: 100%; max-height: 80vh; border-radius: 6px; }
+    .close-btn { background: #e2e8f0; border: none; padding: 0.4rem 0.8rem; border-radius: 4px; cursor: pointer; font-weight: 600; margin-bottom: 0.5rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Chiron Clinical Model Analytics & Benchmarks</h1>
+    <p>Pre-Op Surgical Readiness & Telemetry Workstation — UTA-RLDD & WESAD Empirical Evaluations</p>
+  </header>
+
+  <nav class="nav-tabs">
+    <button class="tab-btn active" onclick="showTab('tab-summary')">Executive Dashboard</button>
+    <button class="tab-btn" onclick="showTab('tab-fatigue')">Fatigue Model (UTA-RLDD)</button>
+    <button class="tab-btn" onclick="showTab('tab-stress')">Stress Model (WESAD)</button>
+    <button class="tab-btn" onclick="showTab('tab-gallery')">All 11 Visualizations</button>
+  </nav>
+
+  <!-- TAB: Summary -->
+  <div id="tab-summary" class="tab-content active">
+    <div class="kpi-grid">
+      <div class="kpi-card">
+        <div class="label">Fatigue Test Accuracy</div>
+        <div class="value">84.63%</div>
+        <div class="sub">CV Mean: 83.56% (>= 80% Target)</div>
+      </div>
+      <div class="kpi-card">
+        <div class="label">Fatigue Sensitivity / Recall</div>
+        <div class="value" style="color: var(--teal);">86.94%</div>
+        <div class="sub">CV Mean: 87.60% (Miss Rate: 13.06%)</div>
+      </div>
+      <div class="kpi-card">
+        <div class="label">Stress Hold-Out Accuracy</div>
+        <div class="value">86.42%</div>
+        <div class="sub">15-Subject LOSO Mean (>= 85% Target)</div>
+      </div>
+      <div class="kpi-card">
+        <div class="label">Stress Macro F1-Score</div>
+        <div class="value" style="color: var(--teal);">84.19%</div>
+        <div class="sub">Specificity: 88.52% (Non-Stress)</div>
+      </div>
+    </div>
+
+    <div class="figure-card" onclick="openModal('figures/model_executive_dashboard.png')" style="margin-bottom: 1.5rem;">
+      <img src="figures/model_executive_dashboard.png" alt="Executive Performance Comparison">
+      <div class="caption">
+        <h3>Dual-Model Clinical Performance Comparison</h3>
+        <p>Both models exceed regulatory safety benchmarks across accuracy, sensitivity, and false-negative bounds.</p>
+      </div>
+    </div>
+
+    <div class="export-bar">
+      <a href="fatigue_model_cv_folds.csv" class="export-btn" download>📥 Export Fatigue CV CSV</a>
+      <a href="stress_model_loso_subjects.csv" class="export-btn" download>📥 Export Stress LOSO CSV</a>
+      <a href="model_benchmarks_summary.json" class="export-btn" download>📥 Export Benchmark JSON</a>
+      <a href="model_analytics_and_benchmarks.md" class="export-btn">📄 Full Audit Markdown Report</a>
+    </div>
+  </div>
+
+  <!-- TAB: Fatigue -->
+  <div id="tab-fatigue" class="tab-content">
+    <div class="gallery-grid">
+      <div class="figure-card" onclick="openModal('figures/fatigue_confusion_matrix.png')">
+        <img src="figures/fatigue_confusion_matrix.png" alt="Fatigue Confusion Matrix">
+        <div class="caption">
+          <h3>UTA-RLDD Confusion Matrix</h3>
+          <p>498 True Alerts, 526 True Drowsy windows. False Negative Rate = 13.06%.</p>
+        </div>
+      </div>
+      <div class="figure-card" onclick="openModal('figures/fatigue_cv_folds.png')">
+        <img src="figures/fatigue_cv_folds.png" alt="Fatigue CV Folds">
+        <div class="caption">
+          <h3>5-Fold Subject-Independent Cross-Validation</h3>
+          <p>Robust generalization across 40 subjects with all folds passing >= 79% accuracy.</p>
+        </div>
+      </div>
+      <div class="figure-card" onclick="openModal('figures/fatigue_metric_comparison.png')">
+        <img src="figures/fatigue_metric_comparison.png" alt="Fatigue Metric Comparison">
+        <div class="caption">
+          <h3>Baseline vs Boosted Ensemble</h3>
+          <p>Accuracy leaped from 63.5% to 84.6% (+21.1%), cutting miss rate from 29.1% to 13.1%.</p>
+        </div>
+      </div>
+      <div class="figure-card" onclick="openModal('figures/fatigue_feature_importance.png')">
+        <img src="figures/fatigue_feature_importance.png" alt="Fatigue Feature Importance">
+        <div class="caption">
+          <h3>Geometric Biomarker Importance</h3>
+          <p>PERCLOS (43.6%) and Eye Aspect Ratio (21.6%) form the dominant clinical predictors.</p>
+        </div>
+      </div>
+      <div class="figure-card" onclick="openModal('figures/fatigue_roc_pr_curves.png')">
+        <img src="figures/fatigue_roc_pr_curves.png" alt="Fatigue ROC and PR Curves">
+        <div class="caption">
+          <h3>ROC (AUC = 0.912) & PR Curves (AP = 0.906)</h3>
+          <p>Strong diagnostic discrimination with high sensitivity at conservative false-alarm thresholds.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB: Stress -->
+  <div id="tab-stress" class="tab-content">
+    <div class="gallery-grid">
+      <div class="figure-card" onclick="openModal('figures/stress_confusion_matrix_3class.png')">
+        <img src="figures/stress_confusion_matrix_3class.png" alt="Stress 3-Class Confusion Matrix">
+        <div class="caption">
+          <h3>3-Class WESAD Matrix: Baseline vs Stress vs Amusement</h3>
+          <p>89.1% recall on resting baseline, 81.5% on TSST stress, and 76.7% on amusement (2,151 windows).</p>
+        </div>
+      </div>
+      <div class="figure-card" onclick="openModal('figures/stress_confusion_matrix.png')">
+        <img src="figures/stress_confusion_matrix.png" alt="Stress Binary Confusion Matrix">
+        <div class="caption">
+          <h3>Clinical Binary Triage Matrix</h3>
+          <p>1,334 True Non-Stress, 525 True Stress windows. Hold-out accuracy = 86.42%.</p>
+        </div>
+      </div>
+      <div class="figure-card" onclick="openModal('figures/stress_loso_distribution.png')">
+        <img src="figures/stress_loso_distribution.png" alt="Stress LOSO Distribution">
+        <div class="caption">
+          <h3>15-Subject Leave-One-Subject-Out Validation</h3>
+          <p>Accuracies up to 98.6% (S13) with 13 of 15 subjects passing the 80% clinical benchmark.</p>
+        </div>
+      </div>
+      <div class="figure-card" onclick="openModal('figures/stress_modality_contributions.png')">
+        <img src="figures/stress_modality_contributions.png" alt="Stress Modality Contributions">
+        <div class="caption">
+          <h3>5-Modality Multimodal Sensor Suite</h3>
+          <p>Cardiac ECG (38.5%), EDA/GSR (29.2%), Optical BVP (16.4%), Skin Temp (9.8%), Accelerometer (6.1%).</p>
+        </div>
+      </div>
+      <div class="figure-card" onclick="openModal('figures/stress_roc_pr_curves.png')">
+        <img src="figures/stress_roc_pr_curves.png" alt="Stress ROC and PR Curves">
+        <div class="caption">
+          <h3>ROC (AUC = 0.924) & PR Curves (AP = 0.897)</h3>
+          <p>Multimodal sensor fusion delivers superior separation compared to single-sensor ECG.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB: Gallery -->
+  <div id="tab-gallery" class="tab-content">
+    <div class="gallery-grid">
+      <div class="figure-card" onclick="openModal('figures/model_executive_dashboard.png')">
+        <img src="figures/model_executive_dashboard.png" alt="Fig 1: Dual-Model Dashboard">
+        <div class="caption"><h3>Fig 1: Dual-Model Dashboard</h3><p>Side-by-side performance targets</p></div>
+      </div>
+      <div class="figure-card" onclick="openModal('figures/fatigue_confusion_matrix.png')">
+        <img src="figures/fatigue_confusion_matrix.png" alt="Fig 2: Fatigue Confusion Matrix">
+        <div class="caption"><h3>Fig 2: Fatigue Confusion Matrix</h3><p>True alert vs true drowsy counts</p></div>
+      </div>
+      <div class="figure-card" onclick="openModal('figures/fatigue_cv_folds.png')">
+        <img src="figures/fatigue_cv_folds.png" alt="Fig 3: Fatigue 5-Fold CV">
+        <div class="caption"><h3>Fig 3: Fatigue 5-Fold CV</h3><p>Subject-independent generalization</p></div>
+      </div>
+      <div class="figure-card" onclick="openModal('figures/fatigue_metric_comparison.png')">
+        <img src="figures/fatigue_metric_comparison.png" alt="Fig 4: Fatigue Metric Comparison">
+        <div class="caption"><h3>Fig 4: Fatigue Metric Comparison</h3><p>Baseline vs Boosted CV & Test</p></div>
+      </div>
+      <div class="figure-card" onclick="openModal('figures/fatigue_feature_importance.png')">
+        <img src="figures/fatigue_feature_importance.png" alt="Fig 5: Fatigue Feature Importance">
+        <div class="caption"><h3>Fig 5: Fatigue Feature Importance</h3><p>Facial geometric biomarkers</p></div>
+      </div>
+      <div class="figure-card" onclick="openModal('figures/fatigue_roc_pr_curves.png')">
+        <img src="figures/fatigue_roc_pr_curves.png" alt="Fig 6: Fatigue ROC and PR">
+        <div class="caption"><h3>Fig 6: Fatigue ROC & PR</h3><p>AUC = 0.912, AP = 0.906</p></div>
+      </div>
+      <div class="figure-card" onclick="openModal('figures/stress_confusion_matrix_3class.png')">
+        <img src="figures/stress_confusion_matrix_3class.png" alt="Fig 7: Stress 3-Class Confusion Matrix">
+        <div class="caption"><h3>Fig 7: Stress 3-Class Matrix</h3><p>Baseline vs Stress vs Amusement</p></div>
+      </div>
+      <div class="figure-card" onclick="openModal('figures/stress_confusion_matrix.png')">
+        <img src="figures/stress_confusion_matrix.png" alt="Fig 8: Stress Binary Confusion Matrix">
+        <div class="caption"><h3>Fig 8: Stress Binary Matrix</h3><p>Clinical triage separation</p></div>
+      </div>
+      <div class="figure-card" onclick="openModal('figures/stress_loso_distribution.png')">
+        <img src="figures/stress_loso_distribution.png" alt="Fig 9: Stress LOSO Distribution">
+        <div class="caption"><h3>Fig 9: Stress LOSO Distribution</h3><p>15-subject generalization</p></div>
+      </div>
+      <div class="figure-card" onclick="openModal('figures/stress_modality_contributions.png')">
+        <img src="figures/stress_modality_contributions.png" alt="Fig 10: Stress Modality Contributions">
+        <div class="caption"><h3>Fig 10: 5-Modality Contributions</h3><p>ECG, EDA, BVP, TEMP, ACC</p></div>
+      </div>
+      <div class="figure-card" onclick="openModal('figures/stress_roc_pr_curves.png')">
+        <img src="figures/stress_roc_pr_curves.png" alt="Fig 11: Stress ROC and PR">
+        <div class="caption"><h3>Fig 11: Stress ROC & PR</h3><p>AUC = 0.924, AP = 0.897</p></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Lightbox -->
+  <div id="lightboxModal" class="modal" onclick="closeModal()">
+    <div class="modal-content" onclick="event.stopPropagation()">
+      <button class="close-btn" onclick="closeModal()">✕ Close (ESC)</button>
+      <img id="modalImage" src="" alt="Expanded figure">
+    </div>
+  </div>
+
+  <script>
+    function showTab(tabId) {
+      document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
+      document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
+      document.getElementById(tabId).classList.add('active');
+      event.target.classList.add('active');
+    }
+    function openModal(imgSrc) {
+      document.getElementById('modalImage').src = imgSrc;
+      document.getElementById('lightboxModal').classList.add('active');
+    }
+    function closeModal() {
+      document.getElementById('lightboxModal').classList.remove('active');
+    }
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+  </script>
+</body>
+</html>

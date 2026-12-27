@@ -1,0 +1,124 @@
+{
+  "name": "chiron-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Chiron Native Desktop Application (Windows & Raspberry Pi 4 ARM64)",
+  "main": "dist-electron/main.js",
+  "scripts": {
+    "dev": "vite",
+    "build:renderer": "tsc --noEmit && vite build",
+    "build:electron": "tsc -p tsconfig.node.json",
+    "build": "npm run build:renderer && npm run build:electron",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "package:win": "npm run build && electron-builder --win --dir",
+    "package:pi": "npm run build && electron-builder --linux --arm64"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@testing-library/jest-dom": "^6.6.0",
+    "@testing-library/react": "^16.1.0",
+    "@types/node": "^22.10.0",
+    "@types/react": "^18.3.0",
+    "@types/react-dom": "^18.3.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "electron": "^33.3.1",
+    "electron-builder": "^26.18.0",
+    "firebase": "^13.2.0",
+    "jsdom": "^25.0.1",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.7",
+    "vitest": "^2.1.8"
+  },
+  "build": {
+    "appId": "org.stem.chiron.screening",
+    "productName": "Chiron Pre-Op Screening",
+    "icon": "build/icon.png",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "dist-electron/**/*",
+      "build/icon.*",
+      "!node_modules/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "../src",
+        "to": "python/src",
+        "filter": [
+          "**/*",
+          "!**/.env*",
+          "!**/*firebase-adminsdk*.json",
+          "!**/serviceAccountKey.json",
+          "!**/__pycache__/**"
+        ]
+      },
+      {
+        "from": "../config",
+        "to": "python/config",
+        "filter": [
+          "**/*",
+          "!**/.env*",
+          "!**/*firebase-adminsdk*.json",
+          "!**/serviceAccountKey.json"
+        ]
+      },
+      {
+        "from": "../models",
+        "to": "python/models",
+        "filter": [
+          "**/*",
+          "!**/.env*",
+          "!**/*firebase-adminsdk*.json",
+          "!**/serviceAccountKey.json"
+        ]
+      },
+      {
+        "from": "../docs/reports",
+        "to": "python/docs/reports",
+        "filter": [
+          "**/*",
+          "!**/.env*",
+          "!**/*firebase-adminsdk*.json",
+          "!**/serviceAccountKey.json"
+        ]
+      },
+      {
+        "from": "../dist-sidecar/chiron-sidecar",
+        "to": "sidecar",
+        "filter": [
+          "**/*",
+          "!**/.env*",
+          "!**/*firebase-adminsdk*.json",
+          "!**/serviceAccountKey.json"
+        ]
+      }
+    ],
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
+      "installerHeaderIcon": "build/icon.ico"
+    },
+    "linux": {
+      "icon": "build/icon.png",
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Utility"
+    }
+  }
+}

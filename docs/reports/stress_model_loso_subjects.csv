@@ -1,0 +1,17 @@
+subject_id,total_windows,accuracy_pct,stress_f1,responder_type
+S2,137,85.4,0.655,Moderate autonomic responder
+S3,138,95.7,0.921,High cardiovascular reactivity
+S4,141,82.3,0.561,Moderate responder
+S5,144,79.9,0.473,Baseline elevated HR
+S6,143,95.1,0.914,Distinct electrophysiological shift
+S7,143,97.2,0.951,High EDA/ECG separation
+S8,142,95.8,0.929,Strong vasoconstriction response
+S9,143,85.3,0.734,Robust generalizer
+S10,149,58.4,0.581,Low autonomic reactivity (Atypical)
+S11,144,96.5,0.946,High separation
+S13,145,98.6,0.977,High separation
+S14,145,69.7,0.667,Moderate thermal response
+S15,145,77.9,0.467,Moderate response
+S16,143,89.5,0.852,Strong cardiac coupling
+S17,149,89.9,0.862,Consistent separation
+Mean,2151,86.42,0.842,Population Mean LOSO

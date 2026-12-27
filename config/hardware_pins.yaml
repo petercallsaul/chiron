@@ -1,0 +1,41 @@
+# Chiron Hardware Pinout & Bus Configuration (Raspberry Pi 4 Model B, Pi OS 64-bit)
+platform: "raspberry_pi_4"
+i2c_bus: 1
+
+pins:
+  i2c_sda_gpio: 2
+  i2c_scl_gpio: 3
+  ad8232_lo_plus_gpio: 17
+  ad8232_lo_minus_gpio: 27
+
+devices:
+  mpu6050:
+    address: "0x68"
+    sample_rate_hz: 100.0
+    gyro_range_dps: 250
+    accel_range_g: 2
+  max30102:
+    address: "0x57"
+    sample_rate_hz: 100.0
+    led_brightness: 60
+  ads1115_ecg:
+    address: "0x48"
+    channel: 0
+    gain: 1
+    sample_rate_hz: 125.0
+    vref_v: 3.3
+    midrail_v: 1.65
+    ad8232_gain_v_per_mv: 1.1
+  max30205:
+    address: "0x49"
+    sample_rate_hz: 5.0
+  mlx90614:
+    address: "0x5A"
+    sample_rate_hz: 5.0
+
+camera:
+  preferred_backend: "auto"
+  device_index: 0
+  width: 640
+  height: 480
+  fps: 30

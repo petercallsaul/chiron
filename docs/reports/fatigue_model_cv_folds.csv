@@ -1,0 +1,7 @@
+fold,subjects,accuracy_pct,recall_pct,f1_pct,status
+Fold 1,8,79.1,81.3,79.8,PASSED
+Fold 2,8,83.3,85.0,83.9,PASSED
+Fold 3,8,87.3,89.2,87.7,PASSED
+Fold 4,8,84.2,86.1,84.6,PASSED
+Fold 5,8,83.9,85.4,84.4,PASSED
+Mean CV,40,83.56,85.4,84.08,PASSED

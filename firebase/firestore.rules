@@ -1,0 +1,530 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model (Chiron Pre-Operation Surgeon Screening)
+// ===============================================================
+//
+// Authority & Authentication Assumptions:
+//   - All access requires Firebase Authentication (request.auth != null).
+//   - Privileged roles ("supervisor", "admin") and kiosk device authority ("kiosk")
+//     are derived exclusively from server-trusted Firebase Auth custom claims
+//     (request.auth.token.role / .admin / .supervisor / .kiosk) OR the existing
+//     server-managed /surgeons/{request.auth.uid} document whose `role` field
+//     can never be self-assigned or escalated by non-admin clients.
+//   - Offline-first Raspberry Pi / desktop sync queues may flush assessments
+//     after connectivity is restored, so ISO-8601 UTC date strings are validated
+//     for format, calendar bounds, and length rather than strict equality to
+//     request.time.
+//
+// Collection: surgeons
+// Document ID: {surgeonId} (matches surgeon_id)
+// Fields:
+//   - surgeon_id: string (required, 1..128 chars, == {surgeonId}, immutable)
+//   - display_name: string (required, 1..120 chars)
+//   - specialty: string (required, 1..64 chars)
+//   - role: string (required, in ["surgeon", "supervisor", "admin"]; admin-only write except self-bootstrap == "surgeon")
+//   - email: string (required, 0..254 chars, empty or valid email; PII - owner & supervisor/admin read only)
+//   - fcm_tokens: list<string> (required, max 10 items, each 1..512 chars)
+//
+// Collection: assessments
+// Document ID: {sessionId} (matches session_id)
+// Fields (immutable after creation):
+//   - session_id: string (required, 1..128 chars, == {sessionId})
+//   - surgeon_id: string (required, 1..128 chars)
+//   - readiness: string (required, in ["FIT", "CAUTION", "UNFIT"])
+//   - composite_score: number (required, 0.0..1.0)
+//   - verdicts: list<SignalVerdict map> (required, max 8 items)
+//       - signal_name: string (required, 1..64 chars)
+//       - status: string (required, in ["OK", "WARN", "FAIL", "UNCERTAIN", "MISSING"])
+//       - score: number (required, 0.0..1.0)
+//       - reasons: list<string> (optional, max 8 items, each 1..500 chars)
+//       - metrics: map<string, number> (optional, max 16 entries)
+//   - reasons: list<string> (required, max 20 items, each 1..500 chars)
+//   - retest_recommended_sec: int | null (optional, 0..86400)
+//   - replacement_surgeon_id: string | null (optional, 1..128 chars)
+//   - replacement_surgeon_name: string | null (optional, 1..120 chars)
+//   - created_at_utc: string (required, ISO-8601 UTC string, 20..40 chars)
+//
+// Collection: alerts
+// Document ID: {alertId} (matches alert_id)
+// Fields (immutable except single-transition supervisor acknowledgement & Cloud Function notification metadata):
+//   - alert_id: string (required, 1..128 chars, == {alertId})
+//   - session_id: string (required, 1..128 chars)
+//   - surgeon_id: string (required, 1..128 chars)
+//   - readiness: string (required, == "UNFIT")
+//   - reasons: list<string> (required, max 20 items, each 1..500 chars)
+//   - replacement_surgeon_id: string | null (optional, 1..128 chars)
+//   - replacement_surgeon_name: string | null (optional, 1..120 chars)
+//   - acknowledged: bool (required; false on create, transitions false -> true on supervisor/admin update)
+//   - acknowledged_by: string | null (optional; null/absent on create, == request.auth.uid on ack update)
+//   - acknowledged_at_utc: string | null (optional; null/absent on create, valid ISO-8601 UTC string on ack update)
+//   - fcm_dispatched: bool (required; false on client create)
+//   - email_dispatched: bool (required; false on client create)
+//   - created_at_utc: string (required, ISO-8601 UTC string, 20..40 chars)
+//   - notified_at_utc: string | null (optional; server Cloud Function only, immutable to clients)
+//
+// Collection: on_call_roster
+// Document ID: {rosterId} (matches roster_id)
+// Fields:
+//   - roster_id: string (required, 1..128 chars, == {rosterId}, immutable)
+//   - surgeon_id: string (required, 1..128 chars)
+//   - display_name: string (required, 0..120 chars)
+//   - specialty: string (required, 1..64 chars)
+//   - shift_start_utc: string (required, ISO-8601 UTC string, 20..40 chars)
+//   - shift_end_utc: string (required, ISO-8601 UTC string, 20..40 chars)
+//   - available: bool (required)
+//
+// Collection: calibrations
+// Document ID: {calibrationId}
+// Fields (immutable after creation):
+//   - calibration_id: string (optional, 1..128 chars, == {calibrationId})
+//   - schema_version: string (optional, 1..16 chars)
+//   - device_id: string (required, 1..128 chars)
+//   - calibrated_at_utc: string (required, ISO-8601 UTC string, 20..40 chars)
+//   - reference_device: string (required, 1..128 chars)
+//   - offsets: map (required, 1..6 canonical OffsetValues keys:
+//       hr_bpm_offset, spo2_pct_offset, skin_temp_c_offset, ecg_mv_offset,
+//       gyro_bias_dps[3], accel_bias_g[3])
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Trusted RBAC role check from Auth custom claims OR existing /surgeons/{uid} profile.
+    // Every claim lookup is guarded with `in` to avoid undefined-property runtime errors.
+    function hasAuthRole(roles) {
+      return isAuthenticated() && (
+        ('role' in request.auth.token && request.auth.token.role in roles) ||
+        ('admin' in request.auth.token && request.auth.token.admin == true && 'admin' in roles) ||
+        ('supervisor' in request.auth.token && request.auth.token.supervisor == true && 'supervisor' in roles) ||
+        (exists(/databases/$(database)/documents/surgeons/$(request.auth.uid)) &&
+         'role' in get(/databases/$(database)/documents/surgeons/$(request.auth.uid)).data &&
+         get(/databases/$(database)/documents/surgeons/$(request.auth.uid)).data.role in roles)
+      );
+    }
+
+    function isAdmin() {
+      return hasAuthRole(['admin']);
+    }
+
+    function isSupervisorOrAdmin() {
+      return hasAuthRole(['supervisor', 'admin']);
+    }
+
+    function isKiosk() {
+      return isAuthenticated() && (
+        ('kiosk' in request.auth.token && request.auth.token.kiosk == true) ||
+        ('role' in request.auth.token && request.auth.token.role == 'kiosk')
+      );
+    }
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidOptionalNullableString(data, field, minLen, maxLen) {
+      return !(field in data) ||
+        data[field] == null ||
+        isValidString(data[field], minLen, maxLen);
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() <= 254 &&
+        email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    // Strict ISO-8601 UTC/offset timestamp string validator with bounded length
+    // (accepts Python datetime.isoformat() and JS Date.toISOString()).
+    function isValidDateString(dateStr) {
+      return dateStr is string &&
+        dateStr.size() >= 20 &&
+        dateStr.size() <= 40 &&
+        dateStr.matches("^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])T([01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(\\.\\d{1,9})?(Z|[+-](0\\d|1[0-4]):[0-5]\\d)$");
+    }
+
+    function isValidOptionalNullableDateString(data, field) {
+      return !(field in data) ||
+        data[field] == null ||
+        isValidDateString(data[field]);
+    }
+
+    function isValidOptionalNullableInt(data, field, minVal, maxVal) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is int && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    function isValidNumberRange(val, minVal, maxVal) {
+      return val is number && val >= minVal && val <= maxVal;
+    }
+
+    // Deep array validators (bounded size + per-element type & length validation)
+    function isValidStringList8(lst, minLen, maxLen) {
+      return lst is list &&
+        lst.size() <= 8 &&
+        (lst.size() < 1 || isValidString(lst[0], minLen, maxLen)) &&
+        (lst.size() < 2 || isValidString(lst[1], minLen, maxLen)) &&
+        (lst.size() < 3 || isValidString(lst[2], minLen, maxLen)) &&
+        (lst.size() < 4 || isValidString(lst[3], minLen, maxLen)) &&
+        (lst.size() < 5 || isValidString(lst[4], minLen, maxLen)) &&
+        (lst.size() < 6 || isValidString(lst[5], minLen, maxLen)) &&
+        (lst.size() < 7 || isValidString(lst[6], minLen, maxLen)) &&
+        (lst.size() < 8 || isValidString(lst[7], minLen, maxLen));
+    }
+
+    function isValidStringList10(lst, minLen, maxLen) {
+      return lst is list &&
+        lst.size() <= 10 &&
+        (lst.size() < 1 || isValidString(lst[0], minLen, maxLen)) &&
+        (lst.size() < 2 || isValidString(lst[1], minLen, maxLen)) &&
+        (lst.size() < 3 || isValidString(lst[2], minLen, maxLen)) &&
+        (lst.size() < 4 || isValidString(lst[3], minLen, maxLen)) &&
+        (lst.size() < 5 || isValidString(lst[4], minLen, maxLen)) &&
+        (lst.size() < 6 || isValidString(lst[5], minLen, maxLen)) &&
+        (lst.size() < 7 || isValidString(lst[6], minLen, maxLen)) &&
+        (lst.size() < 8 || isValidString(lst[7], minLen, maxLen)) &&
+        (lst.size() < 9 || isValidString(lst[8], minLen, maxLen)) &&
+        (lst.size() < 10 || isValidString(lst[9], minLen, maxLen));
+    }
+
+    function isValidStringList20(lst, minLen, maxLen) {
+      return lst is list &&
+        lst.size() <= 20 &&
+        (lst.size() < 1 || isValidString(lst[0], minLen, maxLen)) &&
+        (lst.size() < 2 || isValidString(lst[1], minLen, maxLen)) &&
+        (lst.size() < 3 || isValidString(lst[2], minLen, maxLen)) &&
+        (lst.size() < 4 || isValidString(lst[3], minLen, maxLen)) &&
+        (lst.size() < 5 || isValidString(lst[4], minLen, maxLen)) &&
+        (lst.size() < 6 || isValidString(lst[5], minLen, maxLen)) &&
+        (lst.size() < 7 || isValidString(lst[6], minLen, maxLen)) &&
+        (lst.size() < 8 || isValidString(lst[7], minLen, maxLen)) &&
+        (lst.size() < 9 || isValidString(lst[8], minLen, maxLen)) &&
+        (lst.size() < 10 || isValidString(lst[9], minLen, maxLen)) &&
+        (lst.size() < 11 || isValidString(lst[10], minLen, maxLen)) &&
+        (lst.size() < 12 || isValidString(lst[11], minLen, maxLen)) &&
+        (lst.size() < 13 || isValidString(lst[12], minLen, maxLen)) &&
+        (lst.size() < 14 || isValidString(lst[13], minLen, maxLen)) &&
+        (lst.size() < 15 || isValidString(lst[14], minLen, maxLen)) &&
+        (lst.size() < 16 || isValidString(lst[15], minLen, maxLen)) &&
+        (lst.size() < 17 || isValidString(lst[16], minLen, maxLen)) &&
+        (lst.size() < 18 || isValidString(lst[17], minLen, maxLen)) &&
+        (lst.size() < 19 || isValidString(lst[18], minLen, maxLen)) &&
+        (lst.size() < 20 || isValidString(lst[19], minLen, maxLen));
+    }
+
+    function isValidNumberTriplet(lst, minVal, maxVal) {
+      return lst is list &&
+        lst.size() == 3 &&
+        isValidNumberRange(lst[0], minVal, maxVal) &&
+        isValidNumberRange(lst[1], minVal, maxVal) &&
+        isValidNumberRange(lst[2], minVal, maxVal);
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+
+    function isValidSurgeonProfile(data, surgeonId) {
+      return hasRequiredFields(data, ['surgeon_id', 'display_name', 'specialty', 'role', 'email', 'fcm_tokens']) &&
+        hasOnlyAllowedFields(data, ['surgeon_id', 'display_name', 'specialty', 'role', 'email', 'fcm_tokens']) &&
+        isValidString(data.surgeon_id, 1, 128) &&
+        data.surgeon_id == surgeonId &&
+        isValidString(data.display_name, 1, 120) &&
+        isValidString(data.specialty, 1, 64) &&
+        data.role in ['surgeon', 'supervisor', 'admin'] &&
+        data.email is string &&
+        data.email.size() <= 254 &&
+        (data.email == '' || isValidEmail(data.email)) &&
+        isValidStringList10(data.fcm_tokens, 1, 512);
+    }
+
+    function isValidSignalVerdict(v) {
+      return v is map &&
+        hasRequiredFields(v, ['signal_name', 'status', 'score']) &&
+        hasOnlyAllowedFields(v, ['signal_name', 'status', 'score', 'reasons', 'metrics']) &&
+        isValidString(v.signal_name, 1, 64) &&
+        v.status in ['OK', 'WARN', 'FAIL', 'UNCERTAIN', 'MISSING'] &&
+        isValidNumberRange(v.score, 0.0, 1.0) &&
+        (!('reasons' in v) || isValidStringList8(v.reasons, 1, 500)) &&
+        (!('metrics' in v) || (v.metrics is map && v.metrics.size() <= 16));
+    }
+
+    function isValidVerdictsList(verdicts) {
+      return verdicts is list &&
+        verdicts.size() <= 8 &&
+        (verdicts.size() < 1 || isValidSignalVerdict(verdicts[0])) &&
+        (verdicts.size() < 2 || isValidSignalVerdict(verdicts[1])) &&
+        (verdicts.size() < 3 || isValidSignalVerdict(verdicts[2])) &&
+        (verdicts.size() < 4 || isValidSignalVerdict(verdicts[3])) &&
+        (verdicts.size() < 5 || isValidSignalVerdict(verdicts[4])) &&
+        (verdicts.size() < 6 || isValidSignalVerdict(verdicts[5])) &&
+        (verdicts.size() < 7 || isValidSignalVerdict(verdicts[6])) &&
+        (verdicts.size() < 8 || isValidSignalVerdict(verdicts[7]));
+    }
+
+    function isValidAssessmentResult(data, sessionId) {
+      return hasRequiredFields(data, [
+          'session_id', 'surgeon_id', 'readiness', 'composite_score',
+          'verdicts', 'reasons', 'created_at_utc'
+        ]) &&
+        hasOnlyAllowedFields(data, [
+          'session_id', 'surgeon_id', 'readiness', 'composite_score',
+          'verdicts', 'reasons', 'retest_recommended_sec',
+          'replacement_surgeon_id', 'replacement_surgeon_name', 'created_at_utc'
+        ]) &&
+        isValidString(data.session_id, 1, 128) &&
+        data.session_id == sessionId &&
+        isValidString(data.surgeon_id, 1, 128) &&
+        data.readiness in ['FIT', 'CAUTION', 'UNFIT'] &&
+        isValidNumberRange(data.composite_score, 0.0, 1.0) &&
+        isValidVerdictsList(data.verdicts) &&
+        isValidStringList20(data.reasons, 1, 500) &&
+        isValidOptionalNullableInt(data, 'retest_recommended_sec', 0, 86400) &&
+        isValidOptionalNullableString(data, 'replacement_surgeon_id', 1, 128) &&
+        isValidOptionalNullableString(data, 'replacement_surgeon_name', 1, 120) &&
+        isValidDateString(data.created_at_utc);
+    }
+
+    function isValidAlertRecord(data, alertId) {
+      return hasRequiredFields(data, [
+          'alert_id', 'session_id', 'surgeon_id', 'readiness', 'reasons',
+          'acknowledged', 'fcm_dispatched', 'email_dispatched', 'created_at_utc'
+        ]) &&
+        hasOnlyAllowedFields(data, [
+          'alert_id', 'session_id', 'surgeon_id', 'readiness', 'reasons',
+          'replacement_surgeon_id', 'replacement_surgeon_name',
+          'acknowledged', 'acknowledged_by', 'acknowledged_at_utc',
+          'fcm_dispatched', 'email_dispatched', 'created_at_utc', 'notified_at_utc'
+        ]) &&
+        isValidString(data.alert_id, 1, 128) &&
+        data.alert_id == alertId &&
+        isValidString(data.session_id, 1, 128) &&
+        isValidString(data.surgeon_id, 1, 128) &&
+        data.readiness == 'UNFIT' &&
+        isValidStringList20(data.reasons, 1, 500) &&
+        isValidOptionalNullableString(data, 'replacement_surgeon_id', 1, 128) &&
+        isValidOptionalNullableString(data, 'replacement_surgeon_name', 1, 120) &&
+        data.acknowledged is bool &&
+        isValidOptionalNullableString(data, 'acknowledged_by', 1, 128) &&
+        isValidOptionalNullableDateString(data, 'acknowledged_at_utc') &&
+        data.fcm_dispatched is bool &&
+        data.email_dispatched is bool &&
+        isValidDateString(data.created_at_utc) &&
+        isValidOptionalNullableDateString(data, 'notified_at_utc');
+    }
+
+    function isValidInitialAlertState(data) {
+      return data.acknowledged == false &&
+        (!('acknowledged_by' in data) || data.acknowledged_by == null) &&
+        (!('acknowledged_at_utc' in data) || data.acknowledged_at_utc == null) &&
+        data.fcm_dispatched == false &&
+        data.email_dispatched == false &&
+        !('notified_at_utc' in data);
+    }
+
+    function isUnfitSessionForSurgeon(sessionId, surgeonUid) {
+      return existsAfter(/databases/$(database)/documents/assessments/$(sessionId)) &&
+        getAfter(/databases/$(database)/documents/assessments/$(sessionId)).data.surgeon_id == surgeonUid &&
+        getAfter(/databases/$(database)/documents/assessments/$(sessionId)).data.readiness == 'UNFIT';
+    }
+
+    function isValidAlertAckUpdate() {
+      return resource.data.acknowledged == false &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'acknowledged', 'acknowledged_by', 'acknowledged_at_utc'
+        ]) &&
+        request.resource.data.acknowledged == true &&
+        request.resource.data.acknowledged_by == request.auth.uid &&
+        isValidDateString(request.resource.data.acknowledged_at_utc) &&
+        areImmutableFieldsUnchanged([
+          'alert_id', 'session_id', 'surgeon_id', 'readiness', 'reasons',
+          'replacement_surgeon_id', 'replacement_surgeon_name',
+          'fcm_dispatched', 'email_dispatched', 'created_at_utc', 'notified_at_utc'
+        ]);
+    }
+
+    function isValidRosterEntry(data, rosterId) {
+      return hasRequiredFields(data, [
+          'roster_id', 'surgeon_id', 'display_name', 'specialty',
+          'shift_start_utc', 'shift_end_utc', 'available'
+        ]) &&
+        hasOnlyAllowedFields(data, [
+          'roster_id', 'surgeon_id', 'display_name', 'specialty',
+          'shift_start_utc', 'shift_end_utc', 'available'
+        ]) &&
+        isValidString(data.roster_id, 1, 128) &&
+        data.roster_id == rosterId &&
+        isValidString(data.surgeon_id, 1, 128) &&
+        isValidString(data.display_name, 0, 120) &&
+        isValidString(data.specialty, 1, 64) &&
+        isValidDateString(data.shift_start_utc) &&
+        isValidDateString(data.shift_end_utc) &&
+        data.available is bool;
+    }
+
+    function isValidCalibrationOffsets(offsets) {
+      return offsets is map &&
+        offsets.size() >= 1 &&
+        offsets.size() <= 6 &&
+        hasOnlyAllowedFields(offsets, [
+          'hr_bpm_offset', 'spo2_pct_offset', 'skin_temp_c_offset',
+          'ecg_mv_offset', 'gyro_bias_dps', 'accel_bias_g'
+        ]) &&
+        (!('hr_bpm_offset' in offsets) || isValidNumberRange(offsets.hr_bpm_offset, -100.0, 100.0)) &&
+        (!('spo2_pct_offset' in offsets) || isValidNumberRange(offsets.spo2_pct_offset, -50.0, 50.0)) &&
+        (!('skin_temp_c_offset' in offsets) || isValidNumberRange(offsets.skin_temp_c_offset, -20.0, 20.0)) &&
+        (!('ecg_mv_offset' in offsets) || isValidNumberRange(offsets.ecg_mv_offset, -100.0, 100.0)) &&
+        (!('gyro_bias_dps' in offsets) || isValidNumberTriplet(offsets.gyro_bias_dps, -500.0, 500.0)) &&
+        (!('accel_bias_g' in offsets) || isValidNumberTriplet(offsets.accel_bias_g, -16.0, 16.0));
+    }
+
+    function isValidCalibrationRecord(data, calibrationId) {
+      return hasRequiredFields(data, [
+          'device_id', 'calibrated_at_utc', 'reference_device', 'offsets'
+        ]) &&
+        hasOnlyAllowedFields(data, [
+          'calibration_id', 'schema_version', 'device_id',
+          'calibrated_at_utc', 'reference_device', 'offsets'
+        ]) &&
+        (!('calibration_id' in data) || (isValidString(data.calibration_id, 1, 128) && data.calibration_id == calibrationId)) &&
+        (!('schema_version' in data) || isValidString(data.schema_version, 1, 16)) &&
+        isValidString(data.device_id, 1, 128) &&
+        isValidDateString(data.calibrated_at_utc) &&
+        isValidString(data.reference_device, 1, 128) &&
+        isValidCalibrationOffsets(data.offsets);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Surgeons: PII-protected profile documents (email, fcm_tokens, role).
+    // - Owner can read own profile; supervisors/admins can read all profiles.
+    // - Self-bootstrap allowed ONLY with role == "surgeon" matching request.auth.uid.
+    // - Self-update allowed ONLY for display_name, fcm_tokens, specialty (role & surgeon_id locked).
+    // - Admins may create/update/delete profiles and manage roles (surgeon_id stays immutable).
+    match /surgeons/{surgeonId} {
+      allow read: if isOwner(surgeonId) || isSupervisorOrAdmin();
+
+      allow create: if isAuthenticated() &&
+        isValidSurgeonProfile(request.resource.data, surgeonId) &&
+        (
+          (isOwner(surgeonId) && request.resource.data.role == 'surgeon') ||
+          isAdmin()
+        );
+
+      allow update: if isAuthenticated() &&
+        isValidSurgeonProfile(request.resource.data, surgeonId) &&
+        request.resource.data.surgeon_id == resource.data.surgeon_id &&
+        (
+          (isOwner(surgeonId) &&
+           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['display_name', 'fcm_tokens', 'specialty']) &&
+           request.resource.data.role == resource.data.role) ||
+          isAdmin()
+        );
+
+      allow delete: if isAdmin();
+    }
+
+    // Assessments: Immutable screening outcomes.
+    // - Supervisors/admins can read/list all assessments (supports orderBy("created_at_utc", "desc")).
+    // - Surgeons can read/list only their own assessments (where("surgeon_id", "==", uid)).
+    // - Kiosk devices, supervisors/admins, or own-session clients can create schema-valid records.
+    match /assessments/{sessionId} {
+      allow read: if isSupervisorOrAdmin() ||
+        (isAuthenticated() && resource.data.surgeon_id == request.auth.uid);
+
+      allow create: if isAuthenticated() &&
+        isValidAssessmentResult(request.resource.data, sessionId) &&
+        (
+          isKiosk() ||
+          isSupervisorOrAdmin() ||
+          request.resource.data.surgeon_id == request.auth.uid
+        );
+
+      allow update, delete: if false;
+    }
+
+    // Alerts: UNFIT supervisor escalation audit trail.
+    // - Only supervisors/admins can read/list alerts (supports orderBy("created_at_utc", "desc")).
+    // - Kiosks, supervisors/admins, or own-session UNFIT assessments can create initial unacknowledged alerts.
+    // - Supervisors/admins can perform a one-way acknowledgement transition only.
+    match /alerts/{alertId} {
+      allow read: if isSupervisorOrAdmin();
+
+      allow create: if isAuthenticated() &&
+        isValidAlertRecord(request.resource.data, alertId) &&
+        isValidInitialAlertState(request.resource.data) &&
+        (
+          isKiosk() ||
+          isSupervisorOrAdmin() ||
+          (request.resource.data.surgeon_id == request.auth.uid &&
+           isUnfitSessionForSurgeon(request.resource.data.session_id, request.auth.uid))
+        );
+
+      allow update: if isSupervisorOrAdmin() &&
+        isValidAlertRecord(request.resource.data, alertId) &&
+        isValidAlertAckUpdate();
+
+      allow delete: if false;
+    }
+
+    // On-call roster: Non-PII shift schedule used for OR replacement selection.
+    // - Any authenticated clinical user can read/list (supports orderBy("shift_start_utc", "desc")).
+    // - Only supervisors/admins can create, update, or delete roster entries.
+    match /on_call_roster/{rosterId} {
+      allow read: if isAuthenticated();
+
+      allow create: if isSupervisorOrAdmin() &&
+        isValidRosterEntry(request.resource.data, rosterId);
+
+      allow update: if isSupervisorOrAdmin() &&
+        isValidRosterEntry(request.resource.data, rosterId) &&
+        request.resource.data.roster_id == resource.data.roster_id;
+
+      allow delete: if isSupervisorOrAdmin();
+    }
+
+    // Calibrations: Immutable sensor calibration records.
+    // - Only supervisors/admins can read and create calibration snapshots.
+    match /calibrations/{calibrationId} {
+      allow read: if isSupervisorOrAdmin();
+
+      allow create: if isSupervisorOrAdmin() &&
+        isValidCalibrationRecord(request.resource.data, calibrationId);
+
+      allow update, delete: if false;
+    }
+
+    // Default deny for all other paths and subcollections
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

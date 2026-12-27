@@ -1,0 +1,81 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "AntigravityAutonomousWorkerPayload",
+  "type": "object",
+  "required": [
+    "target_worker",
+    "execution_mode",
+    "task_id",
+    "operations",
+    "dependency_boundary",
+    "canonical_identifiers",
+    "data_contracts",
+    "algorithm_steps",
+    "verification_commands"
+  ],
+  "properties": {
+    "target_worker": {
+      "type": "string",
+      "enum": ["gemini-3.8-flash"]
+    },
+    "execution_mode": {
+      "type": "string",
+      "enum": ["AUTONOMOUS_DIRECT_WRITE"]
+    },
+    "task_id": {
+      "type": "string"
+    },
+    "operations": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["action", "file_path", "objective"],
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": ["CREATE", "MODIFY", "REFACTOR"]
+          },
+          "file_path": {
+            "type": "string"
+          },
+          "line_range": {
+            "type": "string"
+          },
+          "objective": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "dependency_boundary": {
+      "type": "object",
+      "required": ["allowed_imports", "forbidden_APIs"],
+      "properties": {
+        "allowed_imports": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "forbidden_APIs": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "canonical_identifiers": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "data_contracts": {
+      "type": "string"
+    },
+    "algorithm_steps": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "verification_commands": {
+      "type": "array",
+      "items": { "type": "string" }
+    }
+  }
+}

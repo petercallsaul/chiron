@@ -1,0 +1,76 @@
+# Chiron — Single Source of Truth for All Screening Thresholds & Fusion Weights
+schema_version: "1.0"
+
+assessment:
+  max_duration_sec: 90
+  consent_timeout_sec: 15
+  baseline_sec: 30
+  tremor_sec: 20
+  alertness_sec: 30
+  retest_cooldown_sec: 900
+  sampling_rates_hz:
+    mpu6050: 100.0
+    max30102: 100.0
+    ecg: 125.0
+    max30205: 5.0
+    camera: 30.0
+
+quality_gate:
+  min_luma: 55.0
+  max_luma: 240.0
+  max_yaw_deg: 18.0
+  max_pitch_deg: 18.0
+  max_roll_deg: 15.0
+  max_motion_px: 12.0
+  min_face_confidence: 0.70
+
+eye_alertness:
+  ear_closed_threshold: 0.19
+  perclos_caution_pct: 15.0
+  perclos_unfit_pct: 30.0
+  mar_yawn_threshold: 0.65
+  yawn_min_duration_sec: 1.0
+  yawns_caution_count: 2
+  yawns_unfit_count: 4
+  head_droop_pitch_deg: 18.0
+  chin_nose_ratio_min: 0.70
+
+vitals:
+  hr_min_bpm: 48.0
+  hr_caution_high_bpm: 100.0
+  hr_max_bpm: 115.0
+  spo2_min_pct: 95.0
+  spo2_unfit_pct: 92.0
+  skin_temp_min_c: 32.0
+  skin_temp_caution_high_c: 37.4
+  skin_temp_max_c: 37.8
+
+stress:
+  hrv_caution_ms: 42.0
+  hrv_unfit_ms: 25.0
+  classifier_caution_prob: 0.55
+  classifier_unfit_prob: 0.75
+
+tremor:
+  band_hz: [4.0, 12.0]
+  gyro_power_caution: 0.08
+  gyro_power_unfit: 0.20
+  camera_energy_caution: 0.08
+  camera_energy_unfit: 0.20
+  cross_check_margin: 0.12
+
+rppg:
+  enabled: false
+  method: "POS"
+  cross_check_margin_bpm: 12.0
+
+fusion:
+  weights:
+    fatigue: 0.30
+    stress: 0.20
+    vitals: 0.25
+    tremor: 0.25
+  caution_score_threshold: 0.35
+  unfit_score_threshold: 0.65
+  max_uncertain_before_caution: 1
+  hard_unfit_on_critical_vitals: true
